@@ -3,6 +3,8 @@ import { Alert, Pressable, ScrollView, Share, Text, TextInput, View } from 'reac
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as SQLite from 'expo-sqlite';
+import Svg, { Circle } from 'react-native-svg';
+import { Ionicons } from '@expo/vector-icons';
 
 const db = SQLite.openDatabaseSync('dayform.db');
 db.execSync('CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, kind TEXT NOT NULL, day TEXT NOT NULL, data TEXT NOT NULL)');
@@ -26,11 +28,35 @@ if (!load().some(r => r.kind === 'target')) {
 }
 
 const C = { bg: '#141715', card: '#1d221f', line: '#2e3631', text: '#e8ede9', dim: '#94a098', sage: '#8fae93', warn: '#e0b070' };
+const HUE = { water: '#6fb7d6', steps: '#d9b56c', sleep: '#a99ad8' };
+const ICONS: any = { Water: 'water', Steps: 'footsteps', 'Last night’s sleep': 'moon', 'Today’s habits': 'checkmark-done', 'Log a set': 'barbell', History: 'time', 'Safety first': 'warning', Exercises: 'body', 'Pain diary': 'pulse', Targets: 'flag', Backup: 'cloud-download' };
+
+function Ring({ v, max, size, color, icon, label }: any) {
+  const w = size / 11, r = (size - w) / 2, len = 2 * Math.PI * r, p = max ? Math.min(1, v / max) : 0;
+  return <View style={{ alignItems: 'center' }}>
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={{ position: 'absolute', transform: [{ rotate: '-90deg' }] }}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={C.line} strokeWidth={w} fill="none" />
+        {p > 0 && <Circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={w} fill="none" strokeLinecap="round" strokeDasharray={`${len} ${len}`} strokeDashoffset={len * (1 - p)} />}
+      </Svg>
+      {icon ? <Ionicons name={icon} size={size / 3} color={color} /> : <Text style={{ color: C.text, fontSize: size / 4, fontWeight: '700' }}>{Math.round(p * 100)}%</Text>}
+    </View>
+    <Text style={{ color: C.dim, marginTop: 6 }}>{label}</Text>
+  </View>;
+}
+const Week = ({ values, max, color }: any) =>
+  <View style={{ flexDirection: 'row', height: 80, alignItems: 'flex-end', marginTop: 10 }}>
+    {values.map((v: number, i: number) => <View key={i} style={{ flex: 1, alignItems: 'center' }}>
+      <View style={{ width: 16, height: 4 + 56 * Math.min(1, v / max), borderRadius: 8, backgroundColor: v ? color : C.line }} />
+      <Text style={{ color: C.dim, fontSize: 11, marginTop: 3 }}>{'SMTWTFS'[new Date(Date.now() - (6 - i) * 864e5).getDay()]}</Text>
+    </View>)}
+  </View>;
 const T = ({ children, dim, big, warn }: any) =>
   <Text style={{ color: warn ? C.warn : dim ? C.dim : C.text, fontSize: big ? 22 : 15, marginVertical: 3 }}>{children}</Text>;
 const Card = ({ title, children }: any) =>
   <View style={{ backgroundColor: C.card, borderColor: C.line, borderWidth: 1, borderRadius: 14, padding: 14, marginBottom: 12 }}>
-    {title ? <T big>{title}</T> : null}{children}
+    {title ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      {ICONS[title] && <Ionicons name={ICONS[title]} size={20} color={C.sage} />}<T big>{title}</T></View> : null}{children}
   </View>;
 const Btn = ({ label, onPress }: any) =>
   <Pressable onPress={onPress} style={{ borderColor: C.sage, borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 6, marginRight: 8 }}>
@@ -112,18 +138,25 @@ export default function App() {
     <StatusBar style="light" />
     <ScrollView key={tab} contentContainerStyle={{ padding: 14 }} keyboardShouldPersistTaps="handled">
       {tab === 'Home' && <>
-        <Card title={new Date().toDateString()}>
-          <T>Habits: {count} of {habits.length}</T><Bar v={count} max={habits.length} />
-          <T dim>Workout: {of('set').some(r => r.day === today) ? 'logged' : 'not logged'}. Rehab: {of('rehabdone').some(r => r.day === today) ? 'logged' : 'not logged'}.</T>
-        </Card>
+        <View style={{ backgroundColor: '#25342a', borderRadius: 24, padding: 20, marginBottom: 12, alignItems: 'center' }}>
+          <T dim>{new Date().toDateString()}</T>
+          <Ring v={count} max={habits.length} size={170} color={C.sage} label={`${count} of ${habits.length} habits`} />
+          <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignSelf: 'stretch', marginTop: 16 }}>
+            <Ring v={water} max={target.d.water} size={72} color={HUE.water} icon="water" label={`${water} ml`} />
+            <Ring v={steps ?? 0} max={target.d.steps} size={72} color={HUE.steps} icon="footsteps" label={steps === undefined ? 'No steps' : `${steps}`} />
+            <Ring v={sleep?.hours ?? 0} max={target.d.sleep} size={72} color={HUE.sleep} icon="moon" label={sleep ? `${sleep.hours} h` : 'No sleep'} />
+          </View>
+        </View>
         <Card title="Water">
-          <T>{water} of {target.d.water} ml</T><Bar v={water} max={target.d.water} />
+          <T>{water} of {target.d.water} ml</T>
+          <Week color={HUE.water} max={target.d.water} values={[6,5,4,3,2,1,0].map(i => sum('water', dayKey(i)))} />
           <Wrap>{[150, 250, 500].map(n => <Btn key={n} label={`+${n} ml`} onPress={() => save('water', { n })} />)}
             {water > 0 && <Btn label="Undo last" onPress={() => remove(of('water').find(r => r.day === today)!)} />}</Wrap>
           <Form fields={['Custom ml']} button="Add water" onSave={([n]) => num(n, 1, 3000) && save('water', { n: +n })} />
         </Card>
         <Card title="Steps">
           <T>{steps ?? 'Not entered'} (target {target.d.steps})</T>
+          <Week color={HUE.steps} max={target.d.steps} values={[6,5,4,3,2,1,0].map(i => sum('steps', dayKey(i)))} />
           <Form fields={["Today's total steps"]} button="Save steps" onSave={([n]) => {
             if (!num(n, 0, 100000)) return false;
             db.runSync('DELETE FROM log WHERE kind=? AND day=?', 'steps', today);
@@ -143,8 +176,10 @@ export default function App() {
       {tab === 'Habits' && <Card title="Today’s habits">
         {habits.map(h => <Pressable key={h.id} onLongPress={() => remove(h)}
           onPress={() => { const x = done(h); if (x) { db.runSync('DELETE FROM log WHERE id=?', x.id); refresh(); } else save('done', { h: h.id }); }}>
-          <T big>{done(h) ? '☑' : '☐'} {h.d.name}</T>
-          <T dim>{of('done').filter(r => r.d.h === h.id && r.day >= dayKey(6)).length} of last 7 days</T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, marginTop: 8, borderRadius: 14, backgroundColor: done(h) ? '#2b3f31' : C.bg }}>
+            <Ionicons name={done(h) ? 'checkmark-circle' : 'ellipse-outline'} size={30} color={done(h) ? C.sage : C.dim} />
+            <View><T>{h.d.name}</T><T dim>{of('done').filter(r => r.d.h === h.id && r.day >= dayKey(6)).length} of last 7 days</T></View>
+          </View>
         </Pressable>)}
         <Form fields={['New habit']} button="Add habit" onSave={([name]) => !!name && save('habit', { name })} />
         <T dim>Long-press a habit to delete it.</T>
@@ -212,7 +247,8 @@ export default function App() {
     </ScrollView>
     <View style={{ flexDirection: 'row', borderTopWidth: 1, borderColor: C.line }}>
       {['Home', 'Habits', 'Workouts', 'Rehab', 'Stats'].map(t => <Pressable key={t} onPress={() => setTab(t)} style={{ flex: 1, paddingVertical: 14, alignItems: 'center' }}>
-        <Text style={{ color: t === tab ? C.sage : C.dim, fontSize: 13 }}>{t}</Text>
+        <Ionicons name={({ Home: 'home', Habits: 'checkbox', Workouts: 'barbell', Rehab: 'body', Stats: 'stats-chart' } as any)[t]} size={22} color={t === tab ? C.sage : C.dim} />
+        <Text style={{ color: t === tab ? C.sage : C.dim, fontSize: 12 }}>{t}</Text>
       </Pressable>)}
     </View>
   </SafeAreaView></SafeAreaProvider>;
